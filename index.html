@@ -89,6 +89,33 @@ textarea{resize:vertical;min-height:110px;line-height:1.45}
 .wk span.b1{border-bottom:3px solid var(--f)}.wk span.b2{border-bottom:3px solid var(--c)}.wk span.b3{border-bottom:3px solid var(--p)}.wk span.b4{border-bottom:3px solid var(--muted)}
 .wk span.now{background:var(--ink);color:var(--surface)}
 .scheme{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:14px}
+.prog{display:flex;flex-direction:column;gap:8px}
+.sessions{display:flex;flex-wrap:wrap;gap:6px}
+.blk-card{flex:none;background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.blk-card.done{border-color:var(--good)}
+.blk-head{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;text-align:left;padding:12px}
+.blk-head .chev{flex:none;color:var(--muted);font-size:18px;transition:transform .15s}
+.blk-head[aria-expanded="true"] .chev{transform:rotate(90deg)}
+.blk-head .ttl{font:700 19px/1.15 var(--display);letter-spacing:.02em}
+.blk-head .meta{display:block;font-size:13px;color:var(--muted);margin-top:2px}
+.blk-head .meta b{color:var(--good)}
+.blk-body{padding:0 12px 12px;display:flex;flex-direction:column;gap:14px}
+.mv{display:flex;flex-direction:column;gap:6px}
+.mv+.mv{border-top:1px dashed var(--line);padding-top:12px}
+.mv-name{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.mv-name b{font:700 18px/1.15 var(--display);letter-spacing:.02em}
+.mv-name .tg{font-weight:700;font-size:15px;font-variant-numeric:tabular-nums}
+.rows{display:grid;grid-template-columns:22px 76px 58px minmax(0,1fr) 40px;gap:4px 6px;align-items:center}
+.rows .hd{font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.rows .n{font-size:12px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.rows input{padding:7px 8px;font-size:16px;text-align:center}
+.rows input.nt{text-align:left;font-size:15px}
+.rows input::placeholder{color:var(--muted);opacity:.4}
+.clock{width:40px;height:36px;border:1px solid var(--line);background:var(--surface);border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--ink);padding:0}
+.clock svg{width:20px;height:20px}
+.clock:active{background:var(--ink);color:var(--surface)}
+.cal button.planned{border-style:dashed;background:none}
+.cal button.planned .lbl{color:var(--muted);font-weight:600}
 .note{color:var(--muted);font-size:14px;font-style:italic;overflow-wrap:anywhere}
 .badge{display:inline-block;font:700 12px/1 var(--display);letter-spacing:.08em;background:var(--good);color:var(--surface);border-radius:4px;padding:3px 5px;vertical-align:3px;margin-left:6px}
 .chip{border:1px solid var(--line);background:none;border-radius:999px;padding:5px 12px;font-size:14px;font-weight:600}
@@ -206,7 +233,7 @@ const S={}; COLLS.forEach(c=>S[c]={});
 const KEY="traininglog.v1.";
 const UI={tab:"log",logDate:today(),foodDate:today(),calMonth:today().slice(0,7),liftId:null,back:null,liftQ:"",pickerOpen:false,
   liftsQ:"",cuesOpen:{},ticks:{},mode:{},work:{},moreDays:14,food:{mode:"idle",q:"",open:false},online:null,barcode:false,
-  editTargets:false,planPick:false};
+  editTargets:false,planPick:false,session:null,blkOpen:{}};
 const $=s=>document.querySelector(s);
 const main=$("#main");
 const timers={}; let saveErr="";
@@ -385,6 +412,18 @@ function planWeek(p,date){
   if(n<0) return {wk:1,cycle:1,before:true};
   return {wk:n%12+1,cycle:Math.floor(n/12)+1};
 }
+function tplOf(p){const id=cfg().activePlan;return TEMPLATES.find(t=>t.id===id)||null}
+function dayMainLift(d,wk){const m=d.items.find(it=>it.main);return m?itemLift(m,wk):null}
+function dayLabel(d,wk){const m=dayMainLift(d,wk);if(!m)return d.name;const n=shortName(liftName(m)).replace(/^OH BB press$/,"OHP").replace(/^Romanian deadlift$/,"RDL");return d.name+" ("+n+")"}
+/* group a day's items into blocks: the main lift, then A1+A2, B1+B2, C ... */
+function dayBlocks(d){
+  const out=[]; let cur=null;
+  d.items.forEach((it,i)=>{const key=it.main?"main":it.tag?it.tag[0]:"x"+i;
+    if(!cur||cur.key!==key){cur={key,items:[]};out.push(cur)} cur.items.push({it,i});});
+  return out;
+}
+function plannedDay(p,date){const t=tplOf(p);if(!t||!t.dow)return null;const dw=toDate(date).getDay();return p.days.find(d=>t.dow[d.name]===dw)||null}
+function setRest(p,blk){const t=tplOf(p),r=t&&t.rest;if(!r)return null;return blk.key==="main"?r.main:blk.items.length>1?r.ss:r.single}
 function itemLift(it,wk){return it.alt&&wk&&wk>=it.alt.from?it.alt.lift:it.lift}
 function itemTarget(it,wk){
   if(!wk) return it.target||"";
@@ -405,7 +444,7 @@ function suggestMain(lift,wk,H,date){
   return "Suggested: about "+w+" for "+s.sets+"×"+s.reps+", then adjust to land on RPE "+s.rpe+src;
 }
 const TEMPLATES=[
- {id:"hyp12",name:"12-week hypertrophy blocks",periodized:true,freq:"5 days a week: Upper, Lower A, Push, Pull, Lower B; 45–60 minutes each",
+ {id:"hyp12",name:"12-week hypertrophy blocks",periodized:true,dow:{"Upper":1,"Lower A":2,"Push":4,"Pull":5,"Lower B":6},rest:{main:150,ss:75,single:60},freq:"5 days a week: Upper, Lower A, Push, Pull, Lower B; 45–60 minutes each",
   about:"One main barbell lift a day on a 12-week block scheme (sets of 10, then 8–6, then 5s, then a deload week), followed by three supersets. Every muscle trained twice a week.",
   days:[["Upper",[["bench","",{main:1,tag:"1"}],["cs-db-row","3×10–12",{tag:"A1",tip:"2-second squeeze at the top"}],["cable-fly-high","3×12–15",{tag:"A2",tip:"Stretch hard at the back"}],
           ["lat-pulldown","3×10–12",{tag:"B1",tip:"Elbows to ribs"}],["side-raise","3×12–20",{tag:"B2"}],["skull-crusher","3×10–12",{tag:"C1",tip:"Bar to just behind the head"}],["hammer-curl","3×10–12",{tag:"C2"}]]],
@@ -436,14 +475,16 @@ const DEFAULT_NAMES={bench:"Bench","oh-bb-press":"OH BB press","side-raise":"Sid
   "bulgarian-split-squat":"Bulgarian split squat",plank:"Plank","incline-bench":"Incline bench","v-bar-pulldown":"V-bar pulldown","larsen-press":"Larsen press (DB)",
   deadlift:"Deadlift","goblet-squat":"Goblet squat","good-morning":"BB good morning","dead-bug":"Dead bug"};
 function activePlan(){const id=cfg().activePlan;return id&&S.plans[id]?S.plans[id]:null}
-function usePlan(tid){
+function usePlan(tid,startWk){
   const t=TEMPLATES.find(x=>x.id===tid); if(!t) return;
   const id=t.id, old=S.plans[id];
   S.plans[id]={name:t.name,freq:t.freq,days:t.days.map(([name,items])=>({name,items:items.map(([lift,target,o])=>{
     ensureLift(lift,NEW_LIFTS[lift]||DEFAULT_NAMES[lift]||lift); if(o&&o.alt) ensureLift(o.alt.lift,NEW_LIFTS[o.alt.lift]||DEFAULT_NAMES[o.alt.lift]||o.alt.lift);
     return Object.assign({lift,target},o||{})})}))};
-  if(t.periodized){S.plans[id].periodized=true;S.plans[id].start=(old&&old.start)||weekStart(today())}
-  touch("plans"); setCfg("activePlan",id); UI.planPick=false; render();
+  if(t.periodized){S.plans[id].periodized=true;S.plans[id].start=startWk?shift(weekStart(today()),-7*(startWk-1)):((old&&old.start)||weekStart(today()))}
+  touch("plans"); setCfg("activePlan",id); UI.planPick=false; UI.session=null;
+  if(t.periodized){UI.tab="lifts";UI.liftId=null;UI.logDate=today();toast("Program active. Pick a session.",null)}
+  render(); main.scrollTop=0;
 }
 function nextPlanDay(p,beforeDate){
   const names=p.days.map(d=>d.name);
@@ -565,9 +606,100 @@ function liftResults(H){
 }
 
 /* ---------- Lifts ---------- */
+const CLOCK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg>';
+const ROWS=10;
+function rowsFromSets(str){const p=parseSets(str),out=[];if(p.ok)for(const b of p.blocks){if(!b.reps.length)out.push({w:b.w,r:"",n:""});else for(const r of b.reps)out.push({w:b.w,r,n:""})}return out}
+function setsFromRows(rows){
+  const bl=[];
+  for(const x of rows){const w=String(x.w||"").trim().toLowerCase(), r=String(x.r||"").trim(); if(!w&&!r)continue;
+    const ww=w||"bw", last=bl[bl.length-1];
+    if(r&&last&&last.w===ww&&last.reps.length) last.reps.push(r); else bl.push({w:ww,reps:r?[r]:[]});}
+  return serialize(bl);
+}
+function entryRows(e){
+  if(!e) return [];
+  if(!Array.isArray(e.rows)||setsFromRows(e.rows)!==String(e.sets||"").trim()) e.rows=rowsFromSets(e.sets);
+  while(e.rows.length<ROWS) e.rows.push({w:"",r:"",n:""});
+  return e.rows;
+}
+function targetSets(t){const m=parseTarget(t);if(m)return m.sets;const n=String(t||"").match(/^(\d+)\s*sets/);return n?+n[1]:0}
+function rowsLogged(e){return e&&Array.isArray(e.rows)?e.rows.filter(x=>String(x.r||"").trim()).length:(e?workingSets(e.sets):0)}
+function sessionDay(p,date){
+  const w=S.workouts[date];
+  const pick=UI.session&&p.days.find(d=>d.name===UI.session);
+  if(pick) return pick;
+  if(w&&w.planDay&&w.planId===cfg().activePlan){const d=p.days.find(x=>x.name===w.planDay);if(d)return d}
+  return plannedDay(p,date)||nextPlanDay(p,shift(date,-1));
+}
+function sessionEntry(date,it,wk,create){
+  const w=workout(date,create), lift=itemLift(it,wk); if(!w) return null;
+  let e=w.entries.find(x=>x.lift===lift);
+  if(!e&&create){
+    const p=activePlan(), d=sessionDay(p,date);
+    w.planDay=d.name; w.planId=cfg().activePlan; if(wk) w.planWeek=wk;
+    if(!S.lifts[lift]) ensureLift(lift,NEW_LIFTS[lift]||DEFAULT_NAMES[lift]||lift);
+    e={id:uid(),lift,sets:"",note:"",target:itemTarget(it,wk)}; if(it.tag)e.tag=it.tag; if(it.tip)e.tip=it.tip; if(it.main)e.main=1;
+    // keep the program's order in the log
+    const order=d.items.map(x=>itemLift(x,wk)); const pos=order.indexOf(lift);
+    let at=w.entries.length; for(let k=0;k<w.entries.length;k++){const q=order.indexOf(w.entries[k].lift);if(q>pos){at=k;break}}
+    w.entries.splice(at,0,e);
+  }
+  return e;
+}
+function viewSession(){
+  const p=activePlan(); if(!p) return '<section class="card"><h2>No active program</h2><div class="sub">Pick one in the Plan tab and it shows up here, ready to log.</div><button class="ghost" data-tab="plan">Go to Plan</button></section>';
+  const date=UI.logDate, pw=planWeek(p,date), wk=pw&&pw.wk, d=sessionDay(p,date), w=S.workouts[date], H=historyIndex();
+  let h='<section class="card prog"><div class="row"><h2 class="grow">'+esc(p.name)+'</h2><button class="linkbtn" data-tab="plan">Plan</button></div>'
+    +(pw?'<div class="sub">Week '+wk+' of 12 · '+BLOCKS[MAIN_SCHEME[wk].b]+(pw.before?" · starts "+fmtDate(p.start):"")+'</div>':"")
+    +'<div class="sessions" role="group" aria-label="Session">'+p.days.map(x=>'<button class="chip" data-act="pick-session" data-day="'+esc(x.name)+'" aria-pressed="'+(x===d)+'">'+esc(dayLabel(x,wk))+'</button>').join("")+'</div></section>';
+  h+=dateBar(date,"log");
+  if(w&&w.planDay&&w.planDay!==d.name) h+='<div class="banner">You already logged '+esc(w.planDay)+' on this date. Sets you enter here go into the same day.</div>';
+  const blocks=dayBlocks(d);
+  blocks.forEach((blk,bi)=>{
+    const ents=blk.items.map(({it})=>sessionEntry(date,it,wk,false));
+    const logged=blk.items.map(({it},k)=>rowsLogged(ents[k]));
+    const need=blk.items.map(({it})=>it.main&&wk&&MAIN_SCHEME[wk].top?3:targetSets(itemTarget(it,wk)));
+    const done=logged.every((n,k)=>need[k]&&n>=need[k]);
+    const key=date+"|"+d.name+"|"+blk.key;
+    const firstOpen=blocks.findIndex(b=>b.items.some(({it})=>rowsLogged(sessionEntry(date,it,wk,false))<(targetSets(itemTarget(it,wk))||1)));
+    const open=key in UI.blkOpen?UI.blkOpen[key]:bi===(firstOpen<0?-1:firstOpen);
+    const tagTxt=blk.key==="main"?"MAIN":blk.key.length===1?blk.key:"";
+    const title=blk.items.map(({it})=>shortName(liftName(itemLift(it,wk)))).join(" + ");
+    const meta=blk.items.map(({it},k)=>esc(itemTarget(it,wk))+(logged[k]?" · <b>"+logged[k]+" logged</b>":"")).join(" &nbsp;|&nbsp; ");
+    h+='<section class="blk-card'+(done?" done":"")+'"><button class="blk-head" data-act="blk" data-k="'+esc(key)+'" aria-expanded="'+open+'"><span class="chev">›</span>'
+      +'<span class="grow">'+(tagTxt?'<span class="tag'+(blk.key==="main"?" main":"")+'">'+tagTxt+'</span>':"")+'<span class="ttl">'+esc(title)+'</span>'
+      +'<span class="meta">'+meta+(blk.items.length>1?" · superset":"")+'</span></span>'
+      +(done?'<span class="next" aria-label="Done">✓</span>':"")+'</button>';
+    if(open){
+      const rest=setRest(p,blk);
+      h+='<div class="blk-body">';
+      blk.items.forEach(({it,i},k)=>{
+        const lift=itemLift(it,wk), e=ents[k], rows=e?entryRows(e):Array.from({length:ROWS},()=>({w:"",r:"",n:""}));
+        const last=lastBefore(H,lift,date), lastRows=last?(Array.isArray(last.entry.rows)&&last.entry.rows.some(x=>x.w||x.r)?last.entry.rows:rowsFromSets(last.entry.sets)):[];
+        h+='<div class="mv">'+(blk.items.length>1?'<div class="mv-name"><span class="tag">'+esc(it.tag)+'</span><b>'+esc(liftName(lift))+'</b><span class="tg">'+esc(itemTarget(it,wk))+'</span></div>':"");
+        if(it.tip) h+='<div class="target">'+esc(it.tip)+'</div>';
+        if(it.main&&wk){const sm=suggestMain(lift,wk,H,date);if(sm)h+='<div class="next">'+esc(sm)+'</div>'}
+        if(last) h+='<div class="last"><span class="when">Last time · '+fmtDate(last.date)+' · '+ago(last.date)+' (shown faintly in the boxes)</span><span class="mono">'+esc(last.entry.sets||"")+'</span></div>';
+        const id=lift+"-"+i, rs=rest||restFor(lift);
+        h+='<div class="rows"><span></span><span class="hd">Weight</span><span class="hd">Reps</span><span class="hd">Notes</span><span class="hd" style="text-align:center">Rest</span>';
+        rows.slice(0,ROWS).forEach((x,ri)=>{const lr=lastRows[ri]||{};
+          h+='<span class="n">'+(ri+1)+'</span>'
+            +'<input type="text" inputmode="decimal" id="rw-'+id+'-'+ri+'" data-in="row" data-f="w" data-it="'+i+'" data-ri="'+ri+'" value="'+esc(x.w)+'" placeholder="'+esc(lr.w||"")+'" aria-label="'+esc(liftName(lift))+' set '+(ri+1)+' weight" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">'
+            +'<input type="text" inputmode="numeric" id="rr-'+id+'-'+ri+'" data-in="row" data-f="r" data-it="'+i+'" data-ri="'+ri+'" value="'+esc(x.r)+'" placeholder="'+esc(lr.r||"")+'" aria-label="'+esc(liftName(lift))+' set '+(ri+1)+' reps" autocomplete="off">'
+            +'<input type="text" class="nt" id="rn-'+id+'-'+ri+'" data-in="row" data-f="n" data-it="'+i+'" data-ri="'+ri+'" value="'+esc(x.n)+'" placeholder="'+(ri===0&&!x.n?"warm-up, felt easy…":"")+'" aria-label="'+esc(liftName(lift))+' set '+(ri+1)+' notes" autocomplete="off">'
+            +'<button class="clock" data-act="row-rest" data-s="'+rs+'" data-l="'+esc(shortName(liftName(lift)))+'" aria-label="Start '+Math.floor(rs/60)+':'+pad(rs%60)+' rest">'+CLOCK+'</button>';
+        });
+        h+='</div><div class="sub">Rest '+Math.floor(rs/60)+':'+pad(rs%60)+(blk.items.length>1?" after each pair":" between sets")+'. Cues and full history: <button class="linkbtn" style="padding:0" data-act="open-lift" data-id="'+esc(lift)+'">'+esc(shortName(liftName(lift)))+' ›</button></div></div>';
+      });
+      h+='<button class="ghost" data-act="blk" data-k="'+esc(key)+'">Done, collapse</button></div>';
+    }
+    h+='</section>';
+  });
+  return h;
+}
 function viewLifts(){
   const H=historyIndex(), ids=matchLifts(UI.liftsQ,H);
-  return '<input type="search" id="lifts-q" data-in="lifts-q" value="'+esc(UI.liftsQ)+'" placeholder="Find a lift" aria-label="Find a lift" autocomplete="off">'
+  return viewSession()+'<h3>All lifts</h3><input type="search" id="lifts-q" data-in="lifts-q" value="'+esc(UI.liftsQ)+'" placeholder="Find a lift" aria-label="Find a lift" autocomplete="off">'
     +'<div id="lifts-list">'+liftsList(ids,H)+'</div>';
 }
 function liftsList(ids,H){
@@ -620,6 +752,7 @@ function viewPlan(){
     for(const t of TEMPLATES){
       h+='<section class="card"><h2>'+esc(t.name)+'</h2><div class="sub">'+esc(t.freq)+'</div><div>'+esc(t.about)+'</div>'
         +t.days.map(([n,items])=>'<div class="sub"><b>'+esc(n)+':</b> '+items.map(([l])=>esc(shortName(NEW_LIFTS[l]||(S.lifts[l]&&S.lifts[l].name)||DEFAULT_NAMES[l]||l))).join(" · ")+'</div>').join("")
+        +(t.periodized?'<label class="f" for="start-wk-'+t.id+'">Starting at<select id="start-wk-'+t.id+'">'+MAIN_SCHEME.slice(1).map((s,i)=>'<option value="'+(i+1)+'">Week '+(i+1)+' · '+BLOCKS[s.b]+'</option>').join("")+'</select></label>':"")
         +'<button class="primary" data-act="use-plan" data-id="'+t.id+'">Use '+esc(t.name)+'</button></section>';
     }
     if(p) h+='<button class="ghost" data-act="plan-cancel">Keep '+esc(p.name)+'</button>';
@@ -635,7 +768,8 @@ function viewPlan(){
       +(pw.before?'<div class="sub">The program starts '+fmtDate(p.start)+'.</div>':"")
       +'<div class="wk" role="img" aria-label="Week '+wk+' of 12">'+MAIN_SCHEME.slice(1).map((x,i)=>'<span class="b'+x.b+(i+1===wk&&!pw.before?" now":"")+'">'+(i+1)+'</span>').join("")+'</div>'
       +'<div class="scheme"><b>Main lift</b><span>'+esc(mainText(s))+'</span><b>Accessories</b><span>'+s.acc+' sets each'+(s.b===4?", stop well short of failure":"")+'</span></div>'
-      +'<label class="f" for="plan-start">Week 1 started on<input type="date" id="plan-start" data-in="plan-start" value="'+esc(p.start)+'"></label>'
+      +'<label class="f" for="plan-week">This week is<select id="plan-week" data-in="plan-week">'+MAIN_SCHEME.slice(1).map((s,i)=>'<option value="'+(i+1)+'"'+(i+1===wk&&!pw.before?" selected":"")+'>Week '+(i+1)+' · '+BLOCKS[s.b]+'</option>').join("")+'</select></label>'
+      +'<button class="primary" data-act="go-lifts">Log a session in Lifts</button>'
       +'<div class="sub">Targets below are for this week. Starting a day copies that week\'s targets into the log.</div></section>';
   }
   const allLifts=Object.keys(S.lifts).sort((a,b)=>liftName(a).localeCompare(liftName(b)));
@@ -672,8 +806,9 @@ function viewCal(){
     const es=w?(w.entries||[]):[], k=es.length?dayKind(w):"";
     if(inM&&es.length){days++;if(kinds[k]!=null)kinds[k]++}
     const names=w?rankEntries(w).map(e=>shortName(liftName(e.lift))):[];
-    const label=names.slice(0,2).join(" · ");
-    h+='<button data-act="open-day" data-date="'+ds+'" class="'+(inM?"":"out ")+(ds===t?"today ":"")+(k?"k-"+k:"")+'" aria-label="'+fmtDate(ds)+(names.length?": "+esc(names.join(", ")):", nothing logged")+'">'
+    let label=names.slice(0,2).join(" · "), planned="";
+    if(!names.length){const p=activePlan(),pd=p&&ds>=t?plannedDay(p,ds):null;if(pd){const pw=planWeek(p,ds);if(!pw||!pw.before){planned=pd.name;label=pd.name+(pw?" · wk "+pw.wk:"")}}}
+    h+='<button data-act="'+(planned?"open-session":"open-day")+'" data-date="'+ds+'" data-day="'+esc(planned)+'" class="'+(inM?"":"out ")+(ds===t?"today ":"")+(planned?"planned ":"")+(k?"k-"+k:"")+'" aria-label="'+fmtDate(ds)+(names.length?": "+esc(names.join(", ")):planned?": planned "+esc(planned):", nothing logged")+'">'
       +'<span class="dn">'+d.getDate()+'</span>'+(label?'<span class="lbl">'+esc(label)+'</span>':(w&&w.note?'<span class="more">'+esc(w.note)+'</span>':""))
       +(names.length>2?'<span class="more">+'+(names.length-2)+' more</span>':"")+'</button>';
   }
@@ -685,7 +820,7 @@ function viewCal(){
   h+='<section class="card"><h2>Sets per muscle</h2><div class="sub">This week (Mon–Sun) so far, with last week in grey text. The tick marks 10 sets, the low end of the 10–20 hard sets a week often recommended for muscle growth.</div>';
   if(!groups.length) h+='<div class="sub">No sets logged in the last two weeks.</div>';
   else h+='<div class="vol">'+groups.map(g=>'<span>'+g+'</span><span class="bar"><i style="width:'+((thisW[g]||0)/max*100)+'%"></i><s style="left:'+(10/max*100)+'%"></s></span><span class="num"><b>'+(thisW[g]||0)+'</b> <span class="sub">/ '+(lastW[g]||0)+'</span></span>').join("")+'</div>';
-  h+='</section><div class="sub">Tap a day to open it in the log. The color comes from the main lift that day.</div>';
+  h+='</section><div class="sub">Tap a day to open it in the log. The color comes from the main lift that day. Dashed days are upcoming program sessions; tap one to log it in Lifts.</div>';
   return h;
 }
 
@@ -868,7 +1003,7 @@ function restFor(lift){const c=cfg();return isBarbell(lift)?num(c.restMain)||150
 
 /* ================= actions ================= */
 let undoFn=null, toastTimer=null;
-function toast(text,fn){undoFn=fn;$("#toast-text").textContent=text;$("#toast").style.display="flex";clearTimeout(toastTimer);toastTimer=setTimeout(()=>{$("#toast").style.display="none";undoFn=null},6000)}
+function toast(text,fn){undoFn=fn;$("#toast button").style.display=fn?"":"none";$("#toast-text").textContent=text;$("#toast").style.display="flex";clearTimeout(toastTimer);toastTimer=setTimeout(()=>{$("#toast").style.display="none";undoFn=null},6000)}
 function addEntry(liftId,date,target){
   const w=workout(date,true); const e={id:uid(),lift:liftId,sets:"",note:""}; if(target)e.target=target; w.entries.push(e); saveWorkout(date);
   UI.liftQ="";UI.pickerOpen=false;UI.tab="log";UI.liftId=null;UI.logDate=date;
@@ -878,7 +1013,7 @@ function findEntry(id){const w=workout(UI.logDate);return w&&w.entries.find(e=>e
 function commitBlocks(e){e.sets=serialize(blocksOf(e));saveWorkout(UI.logDate)}
 function focusEl(id){const el=document.getElementById(id);if(el){el.focus();try{el.select()}catch(x){}}}
 const ACT={
-  day(d){const k=d.scope==="log"?"logDate":"foodDate";UI[k]=shift(UI[k],+d.n);UI.online=null;render()},
+  day(d){const k=d.scope==="log"?"logDate":"foodDate";UI[k]=shift(UI[k],+d.n);UI.online=null;if(k==="logDate")UI.session=null;render()},
   today(d){UI[d.scope==="log"?"logDate":"foodDate"]=today();render()},
   "pick-lift"(d){const e=addEntry(d.id,UI.logDate);render();const el=document.querySelector('[data-act="add-block"][data-e="'+e.id+'"]');if(el)el.scrollIntoView({block:"center"})},
   "create-lift"(){
@@ -917,7 +1052,12 @@ const ACT={
   "del-lift"(d){const old=S.lifts[d.id];delete S.lifts[d.id];touch("lifts");UI.liftId=null;render();toast("Deleted "+old.name,()=>{S.lifts[d.id]=old;touch("lifts");render()})},
   undo(){const f=undoFn;undoFn=null;$("#toast").style.display="none";if(f)f()},
   /* plan */
-  "use-plan"(d){usePlan(d.id)},
+  "pick-session"(d){UI.session=d.day;render()},
+  "blk"(d){const open=document.querySelector('.blk-head[data-k="'+CSS.escape(d.k)+'"]');UI.blkOpen[d.k]=!(open&&open.getAttribute("aria-expanded")==="true");render();
+    const el=document.querySelector('.blk-head[data-k="'+CSS.escape(d.k)+'"]');if(el&&!UI.blkOpen[d.k])el.scrollIntoView({block:"nearest"})},
+  "row-rest"(d){startRest(+d.s||90,d.l)},
+  "go-lifts"(){UI.tab="lifts";UI.liftId=null;UI.logDate=today();UI.session=null;render();main.scrollTop=0},
+  "use-plan"(d){const s=document.getElementById("start-wk-"+d.id);usePlan(d.id,s?+s.value:0)},
   "plan-switch"(){UI.planPick=true;render()},
   "plan-cancel"(){UI.planPick=false;render()},
   "plan-rm"(d){const p=activePlan();p.days[+d.d].items.splice(+d.i,1);touch("plans");render()},
@@ -932,6 +1072,7 @@ const ACT={
   },
   /* calendar */
   "cal-month"(d){const [y,m]=UI.calMonth.split("-").map(Number);const n=new Date(y,m-1+(+d.n),1);UI.calMonth=n.getFullYear()+"-"+pad(n.getMonth()+1);render()},
+  "open-session"(d){UI.tab="lifts";UI.liftId=null;UI.logDate=d.date;UI.session=d.day||null;render();main.scrollTop=0},
   "cal-today"(){UI.calMonth=today().slice(0,7);render()},
   /* food */
   "targets-edit"(){UI.editTargets=true;render()},
@@ -995,6 +1136,8 @@ main.addEventListener("input",ev=>{
   if(el.dataset.ff){UI.food.form[el.dataset.ff]=v;return}
   if(k==="daynote"){workout(UI.logDate,true).note=v;saveWorkout(UI.logDate)}
   else if(k==="sets"){const e=findEntry(el.dataset.e);if(e){e.sets=v;saveWorkout(UI.logDate);const p=$("#preview-"+e.id);if(p)p.innerHTML=v.trim()?(parseSets(v).ok?prettySets(v):"Saved as typed. Switch to Tap works once it reads like 225-5-3-3."):""}}
+  else if(k==="row"){const p=activePlan();if(p){const date=UI.logDate,pw=planWeek(p,date),wk=pw&&pw.wk,d=sessionDay(p,date),it=d.items[+el.dataset.it];
+      if(it){const e=sessionEntry(date,it,wk,true),rows=entryRows(e),x=rows[+el.dataset.ri];x[el.dataset.f]=el.dataset.f==="n"?v:v.trim();e.sets=setsFromRows(rows);UI.session=d.name;saveWorkout(date)}}}
   else if(k==="enote"){const e=findEntry(el.dataset.e);if(e){e.note=v;saveWorkout(UI.logDate)}}
   else if(k==="w"){const e=findEntry(el.dataset.e);if(e){const b=blocksOf(e)[+el.dataset.b];b.w=v.trim().toLowerCase();commitBlocks(e);const pl=$("#pl-"+e.id+"-"+el.dataset.b);if(pl)pl.textContent=plateText(wNum(b.w))}}
   else if(k==="rep"){const e=findEntry(el.dataset.e);if(e){blocksOf(e)[+el.dataset.b].reps[+el.dataset.k]=v.trim();commitBlocks(e)}}
@@ -1024,6 +1167,7 @@ main.addEventListener("change",ev=>{
   if(el.dataset.in==="barbell"){S.lifts[UI.liftId].barbell=el.checked;touch("lifts");return}
   if(el.dataset.in==="bw"){render();return}
   if(el.dataset.in==="plan-start"&&el.value){const p=activePlan();if(p){p.start=el.value;touch("plans");render()}return}
+  if(el.dataset.in==="plan-week"){const p=activePlan();if(p){p.start=shift(weekStart(today()),-7*(+el.value-1));touch("plans");render()}return}
   if(el.dataset.in==="plan-add"&&el.value){const p=activePlan();p.days[+el.dataset.d].items.push({lift:el.value,target:"3×8–12"});touch("plans");render();return}
   const s=el.dataset.date; if(!s||!el.value)return;
   UI[s==="log"?"logDate":"foodDate"]=el.value; el.blur(); render();
