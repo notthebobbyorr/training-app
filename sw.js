@@ -1,5 +1,5 @@
 // Keeps the app available with no connection. Bump VERSION when the app files change.
-const VERSION = "training-log-v4";
+const VERSION = "training-log-v5";
 const FILES = ["./", "index.html", "manifest.webmanifest", "icon-180.png", "icon-512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => {
